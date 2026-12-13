@@ -64,8 +64,8 @@ or run [without Docker](https://fjacquet.github.io/gramps-mcp/getting-started/in
 ## Tested server versions
 
 The test suite runs against a local Gramps Web stack and passes on
-gramps-webapi 3.25.2 (image tag `26.11.2`, the default) and 3.26.0 (tag
-`26.11.3`). Pick the version with `GRAMPSWEB_TAG`, then seed the tree:
+gramps-webapi 3.27.0 (image tag `26.12.0`, the default), 3.26.0 (tag
+`26.11.3`) and 3.25.2 (tag `26.11.2`). Pick the version with `GRAMPSWEB_TAG`, then seed the tree:
 
 ```bash
 GRAMPSWEB_TAG=26.11.3 docker compose -f docker-compose.test.yml up -d --force-recreate

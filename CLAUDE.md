@@ -73,10 +73,13 @@
   uv run python scripts/seed_test_tree.py   # restores the backup, idempotent
   uv run pytest                             # full suite, see counts below
   ```
-  The stack image is pinned by `GRAMPSWEB_TAG` (`26.11.2` = gramps-webapi
-  3.25.2, the production version and default; `26.11.3` = 3.26.0). Both must
-  stay green: switch with `--force-recreate`, then re-seed, one version at a
-  time. Check the running one with
+  The stack image is pinned by `GRAMPSWEB_TAG` (`26.12.0` = gramps-webapi
+  3.27.0, the production version and default; `26.11.3` = 3.26.0; `26.11.2` =
+  3.25.2). All three must stay green: switch with `--force-recreate`, then
+  re-seed, one version at a time. Going **down** from 3.27.0 needs
+  `docker compose -f docker-compose.test.yml down -v` first: 3.27 migrates the
+  users DB (`users.person_handle`) and older images then crash-loop on
+  `alembic upgrade head`. Check the running one with
   `docker exec grampsweb_test pip show gramps-webapi | grep Version`.
   `backup/` and `tests/.local-tree-id` are gitignored: the first holds real
   data on living people and this repository is public, the second holds a
