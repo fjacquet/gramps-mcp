@@ -159,7 +159,9 @@ class TestUndoLive:
         version = meta.json()["gramps_webapi"]["version"]
 
         plain = await undo_change_tool({"transaction_id": transaction_id})
-        assert version.startswith(("3.25.", "3.26.")), f"untested server {version}"
+        assert version.startswith(("3.25.", "3.26.", "3.27.")), (
+            f"untested server {version}"
+        )
         assert "undone" in plain[0].text, plain[0].text
 
         # Reason: the Gramps Web resource docstring for this endpoint says
