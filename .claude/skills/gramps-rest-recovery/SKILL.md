@@ -185,6 +185,24 @@ Verify by pulling the thumbnail back and decoding it (`GET
 raise) — a 200 status alone doesn't prove the bytes are valid, that's
 exactly the failure mode being fixed.
 
+## Julian calendar inherited from an import
+
+Some imported events carry `date.calendar: 1` (Julian), so an exact date
+displays and sorts 12 days off (19th century: `sortval` = Gregorian JDN +
+12). The MCP path cannot fix it: `DateValue` forbids `calendar`
+(`extra_forbidden`) and `merge.py` keeps the stored one. `julian_to_gregorian.py`
+next to this file does a full GET, sets `calendar: 0` and the Gregorian
+`sortval`, PUTs the **whole** record back, then re-reads and asserts no other
+field moved. Dry run without `--go`; skips non-Julian and non-simple dates.
+
+```bash
+uv run python .claude/skills/gramps-rest-recovery/julian_to_gregorian.py E2670 E2672 --go
+```
+
+First used on E2670/E2672, 21/12/2026, with the owner's go-ahead: a full-record
+PUT omits nothing, which is what the raw-PUT ban guards against. Check the act
+is Gregorian first (France: any date after 1582).
+
 ## Missing-field backfills
 
 The same fetch-modify-PUT pattern handles bulk backfills the MCP tools
