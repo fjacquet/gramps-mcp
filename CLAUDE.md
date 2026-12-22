@@ -61,9 +61,10 @@
 - **The tests never touch the live tree.** `tests/conftest.py` calls
   `local_stack.apply_test_environment()` at import time, which points
   `GRAMPS_API_URL` at the local stack and refuses any host outside
-  `localhost`, `127.0.0.1`, `::1`, `host.docker.internal`. pytest does not
-  read `.env` at all. `scripts/backup_prod.py` is the only thing in the
-  repository that still talks to the live server. The exception is `tests/test_server.py`: it talks to the
+  `localhost`, `127.0.0.1`, `::1`, `host.docker.internal`. These are set
+  before `load_dotenv()` runs, which does not override them. Outside pytest,
+  several `scripts/` and `julian_to_gregorian.py` read `.env` and can reach the
+  live server. Within pytest, the exception is `tests/test_server.py`: it talks to the
   published-image MCP container on :8000, read-only against that container's
   backend, and fails until the image is republished.
 - **Starting the test environment**, in this order:
@@ -71,7 +72,7 @@
   uv run python scripts/backup_prod.py      # once; reads the live tree
   docker compose -f docker-compose.test.yml up -d
   uv run python scripts/seed_test_tree.py   # restores the backup, idempotent
-  uv run pytest                             # full suite, see counts below
+  uv run pytest                             # full suite
   ```
   The stack image is pinned by `GRAMPSWEB_TAG` (`26.12.0` = gramps-webapi
   3.27.0, the production version and default; `26.11.3` = 3.26.0; `26.11.2` =
@@ -91,7 +92,7 @@
   `uv run pytest -m "not integration"` passes with the stack
   down, which is what CI runs - `.github/workflows/ci.yml` names the
   `tests/` directory and the marker filter, no allowlist.
-- **Never write to Gramps with a raw `PUT`**: it bypasses `merge.py` and drops every field the payload omits. Use `make_api_call(ApiCalls.PUT_*)` or the MCP tools.
+- **Never write to Gramps with a raw `PUT`**: it bypasses `merge.py` and drops every field the payload omits. Use `make_api_call(ApiCalls.PUT_*)` or the MCP tools. Sole exception: `julian_to_gregorian.py`, a full-record PUT for Julian dates only.
 - **Raw REST and API-shape gotchas** (no `/api` suffix, token rate limit, raw `PUT` forbidden, POST/PUT return lists, parameter models requiring fields, `create_event` place handle, media on persons, bulk lots, backups, GEDCOM extension, `tree_stats`, third-party hosts): see the `gramps-rest-recovery` skill. Load it before any raw REST call or `make_api_call` script.
 - **The MCP server runs in Docker**, container `gramps-mcp-gramps-mcp-1` on the
   published image `ghcr.io/fjacquet/gramps-mcp:latest`, exposed on

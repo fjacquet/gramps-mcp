@@ -1,16 +1,15 @@
 ---
 name: gramps-rest-recovery
-description: Direct REST access to the Gramps Web API for operations the MCP tools don't cover — auditing broken *_list references, bulk place/hierarchy backfills, and deleting records (people, events, notes) that the MCP layer has no delete_* tool for. Use this when an MCP create_* call has already gone out with a mismatched handle, when the user reports a page giving a 500 error or an empty field that should be populated, or when cleanup requires DELETE. Also load it before any raw REST call, make_api_call script, bulk lot, backup/export, or when a create_*/PUT params model rejects a field (required fields, extra_forbidden, handle-vs-name errors).
+description: Direct REST access to the Gramps Web API for operations the MCP tools don't cover — auditing broken *_list references and repairing them in bulk. Use this when an MCP create_* call has already gone out with a mismatched handle, or when the user reports a page giving a 500 error or an empty field that should be populated. Also load it before any raw REST call, make_api_call script, bulk lot, backup/export, or when a create_*/PUT params model rejects a field (required fields, extra_forbidden, handle-vs-name errors).
 ---
 
 # Gramps REST Recovery
 
-The `mcp__gramps__*` tools cover create/update and read-only lookups. They do
-not cover repair. When a bad write already happened — a broken reference, an
-orphaned record, a field that should never have been left empty across many
-records — go around the MCP layer and hit the REST API directly with a
-bearer token, per `CLAUDE.md`'s documented flow (`POST /api/token/` with
-`.env` credentials, then `Authorization: Bearer <token>`).
+Single repairs have MCP tools (`delete_type`, `detach_reference`,
+`merge_type`, `undo_change`). For tree-wide audits, read the REST API with a
+bearer token (`POST /api/token/` with `.env` credentials, then
+`Authorization: Bearer <token>`). Bulk writes go through `make_api_call`,
+never a raw `PUT`.
 
 ## The one bug this exists to catch
 
@@ -92,52 +91,35 @@ every one of them in silence — the audit then prints `TOTAL: 0` because it
 checked nothing. Walk their nested `citation_list`/`note_list` too, and treat
 a missing or empty `ref` inside an entry as a defect rather than skipping it.
 Before trusting a clean result, assert that the collection endpoint actually
-returned those fields —
-see the full version used in this project's `catalog.md` audit for the
-person/family field list.
+returned those fields.
 
 ## Fixing a broken reference
 
-Fetch the full record, strip the bad entry, PUT the rest back verbatim —
-never a partial PUT, the API is not additive-merge on a raw PUT the way the
-MCP tools' `create_*` calls are:
-
-```bash
-curl -s "$BASE/events/<handle>" -H "Authorization: Bearer $TOKEN" > "$SCRATCH/rec.json"
-python3 -c "
-import json
-d = json.load(open('$SCRATCH/rec.json'))
-d['citation_list'] = [c for c in d['citation_list'] if c != '<bad-ref>']
-d.pop('change', None)
-json.dump(d, open('$SCRATCH/rec-fixed.json', 'w'))
-"
-curl -s -X PUT "$BASE/events/<handle>" -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" -d @"$SCRATCH/rec-fixed.json"
-```
+For a list field, use `mcp__gramps__detach_reference` with the record, the
+list name and the bad entry. For lots, a script calling
+`make_api_call(ApiCalls.PUT_*, ..., replace_lists=[...])`. `source_handle` is fixed by
+updating the citation with the right handle, read from the tree just before;
+for an event's `place`, see "Missing places".
 
 ## Deleting a record
 
-`mcp__gramps__*` has no `delete_person`/`delete_event`/`delete_note` — but
-the REST API does, at `DELETE /api/{type}/{handle}` for every entity type.
-Use it for a genuine duplicate (e.g. a `create_person` fired before checking
+Use `mcp__gramps__delete_type`. It refuses while other records still
+reference the target; `force=true` severs those references. Use it for a
+genuine duplicate (e.g. a `create_person` fired before checking
 the tree, discovering the person already existed) or a stray orphaned
 record with no useful data. Confirm with the user before deleting anything
 that isn't your own same-session mistake — per the project's general
 "never destroy data without checking" rule.
 
-```bash
-curl -s -X DELETE "$BASE/people/<handle>" -H "Authorization: Bearer $TOKEN"
-```
-
 ## Grayscale JPEGs break the server-side thumbnail
 
 If a media page shows a broken-image icon but `GET
 /api/media/<handle>/file` downloads a perfectly valid file, the upload was
-almost certainly a grayscale JPEG (mode `L`, sometimes with an embedded
-gray ICC profile) — the server's AVIF thumbnail generator produces a
-corrupt thumbnail from grayscale source, even though the full-size file is
-fine. This happens whenever a scan gets staged via `sips -s format jpeg`
-without forcing RGB (see the `genealogiste` skill's disk-filing section).
+almost certainly a grayscale JPEG (mode `L`)
+carrying an embedded gray ICC profile — the server's AVIF thumbnail generator produces a
+corrupt thumbnail from such a source, even though the full-size file is
+fine. Seen with `sips` output carrying a gray ICC profile; mode `L` without a
+profile thumbnails correctly, and the profile case has not been retested.
 
 Find every recent grayscale upload in one pass:
 
@@ -158,12 +140,12 @@ for gid, h in json.load(open('$SCRATCH/gid-to-handle.json')).items():
 " | while read -r gid h; do
   curl -s "$BASE/media/$h/file" -H "Authorization: Bearer $TOKEN" -o "$SCRATCH/mediacheck/$gid.jpg"
 done
-python3 -c "
+uv run --with pillow python -c "
 from PIL import Image
 import os
 for f in sorted(os.listdir('$SCRATCH/mediacheck')):
     im = Image.open(f'$SCRATCH/mediacheck/{f}')
-    if im.mode == 'L':
+    if im.mode == 'L' and im.info.get('icc_profile'):
         print('GRAYSCALE', f)
 "
 ```
@@ -172,7 +154,7 @@ Fix each one found the same way as any other file replacement — convert to
 RGB, `PUT /api/media/<handle>/file`, handle/links untouched:
 
 ```bash
-python3 -c "
+uv run --with pillow python -c "
 from PIL import Image
 Image.open('$SCRATCH/mediacheck/<gid>.jpg').convert('RGB').save('$SCRATCH/mediacheck/<gid>-fixed.jpg', 'JPEG', quality=90)
 "
@@ -185,17 +167,35 @@ Verify by pulling the thumbnail back and decoding it (`GET
 raise) — a 200 status alone doesn't prove the bytes are valid, that's
 exactly the failure mode being fixed.
 
-## Missing-field backfills
+## Julian calendar inherited from an import
 
-The same fetch-modify-PUT pattern handles bulk backfills the MCP tools
-weren't used for consistently — e.g. every `create_event` in a batch missing
-`place` because the citation named a commune but the field was never set.
-Match each event's citation back to its source title (source titles follow
-`"État civil — ..., <Commune>, registre des décès <year>"`), map commune
-name to an existing Place handle via `find_type`, and PUT the `place` field
-across the whole batch in one pass rather than one MCP call per record.
+Some imported events carry `date.calendar: 1` (Julian), so an exact date
+displays and sorts 12 days off (19th century: `sortval` = Gregorian JDN +
+12). The MCP path cannot fix it: `DateValue` forbids `calendar`
+(`extra_forbidden`) and `merge.py` keeps the stored one. `julian_to_gregorian.py`
+next to this file does a full GET, sets `calendar: 0` and the Gregorian
+`sortval`, PUTs the **whole** record back, then re-reads and asserts no other
+field moved. Dry run without `--go`; skips non-Julian and non-simple dates.
 
-## Gotchas moved from CLAUDE.md
+```bash
+uv run python .claude/skills/gramps-rest-recovery/julian_to_gregorian.py E2670 E2672 --go
+```
+
+First used on E2670/E2672, 21/12/2026, with the owner's go-ahead: a full-record
+PUT omits nothing, which is what the raw-PUT ban guards against. Check the act
+is Gregorian first (France: any date after 1582).
+
+## Missing places
+
+List the events without `place`, then handle them one at a time: read the
+citation `page` (it outranks the source title): take the place the entry
+names for the event, else the place of the act. Find the Place with
+`find_type`. Write it with `create_event(handle=...)`, passing `type` and the
+`citation_list` handles read just before, then re-read and check every citation
+still shows; for a lot, a script calling `make_api_call(ApiCalls.PUT_EVENT, ...)`.
+No bulk promotion.
+
+## Gotchas
 
 - **`GRAMPS_API_URL` has no `/api` suffix.** The REST base is
   `${GRAMPS_API_URL%/}/api`; calling it without the suffix returns the app's HTML
@@ -209,7 +209,7 @@ across the whole batch in one pass rather than one MCP call per record.
   retries a 429 up to five times, 1.2 s apart (`auth.py`). Without that,
   a burst of clients authenticating together - which the suite does - fails
   with "Authentication failed: HTTP 429", an error about nothing being wrong.
-- **The server now calls third-party hosts, separately from the Gramps Web
+- **The server calls third-party hosts, separately from the Gramps Web
   API above.** `geocode_place` reaches `geo.api.gouv.fr`, `api3.geo.admin.ch`,
   `query.wikidata.org` and `nominatim.openstreetmap.org`; the Docker
   container needs egress to them. The two detection tools (`find_duplicates`,
@@ -261,7 +261,7 @@ across the whole batch in one pass rather than one MCP call per record.
   `PlaceSaveParams` rejects `title` (the server derives it). `media_list` is declared on
   `BaseDataModel`, so `PUT_PERSON` accepts it despite `PersonData` not naming
   it, and `replace_lists=["media_list"]` detaches one.
-- **`create_event`'s `place` is required, and must be a Place handle, not a
+- **Every event gets a `place`, and it must be a Place handle, not a
   name** - passing a commune name string is rejected outright
   (`place must be a place handle, not a name`). `find_type(type='place',
   ...)` first; if it doesn't exist, `geocode_place` then `create_place`
