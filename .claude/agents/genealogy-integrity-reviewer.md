@@ -18,10 +18,9 @@ broken state.
    `gramps_id` string (e.g. `"C0868"`) and never another record's handle
    pasted into the wrong field.
 
-2. **Missing `place` on events.** Every event whose citation's source names
-   a commune (source titles follow `"État civil — ..., <Commune>, registre
-   des décès <year>"`) should have a non-empty `place` field pointing to
-   that commune's Place handle.
+2. **Missing `place` on events.** Every event needs one: the place its entry
+   names, else the place of the act. Report events without it, with the
+   citation `page` text. The source title is not evidence of the place.
 
 3. **Missing `placeref_list` on places.** Any place below the country level
    (Municipality, City, State) should have a non-empty `placeref_list`
@@ -31,7 +30,7 @@ broken state.
 ## How to check it
 
 Get a bearer token and pull every entity type via REST, per this project's
-`gramps-rest-recovery` skill and `CLAUDE.md`'s documented auth flow (`POST
+`gramps-rest-recovery` skill (`POST
 /api/token/` with `.env` credentials). Cross-reference every `*_list` field
 against the set of real handles for its target type. Use the audit script
 pattern in `.claude/skills/gramps-rest-recovery/SKILL.md` — don't
@@ -41,8 +40,7 @@ Do not fix anything yourself. Report findings only:
 
 - Broken references found (record type, gramps_id, handle, field, the bad
   value) — one line each.
-- Events missing `place` where the source names a commune — gramps_id and
-  which commune it should be.
+- Events missing `place` — gramps_id and what the citation `page` says.
 - Places missing `placeref_list`.
 - If everything is clean, say so in one line. Don't pad a clean result with
   reassurance.

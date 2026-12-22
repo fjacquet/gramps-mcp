@@ -11,10 +11,12 @@ there.
 
 ## Why this matters
 
-Gramps Web's PUT-based update merges list fields (`*_list`) automatically but
-replaces everything else outright. A careless `create_person` or
-`create_family` call can silently drop data the user already entered. Treat
-every write as additive: read what exists first, and only add.
+A raw Gramps Web `PUT` replaces the whole record. This server's merge layer
+merges lists and nested objects and replaces scalar fields; a list inside a
+nested object (`surname_list`) is replaced. A careless `create_person` or
+`create_family` call can still drop data the user entered. Treat every write
+as additive: read what exists first, only add, and re-send the full
+`primary_name` on person updates.
 
 ## Per-document loop
 
@@ -158,17 +160,10 @@ https://www.genea18.fr/p/ActeRi.php?Act=R&iNom1=<nom>&iPrenom1=<prenom>
   &iMotReq=<mots>&iDateActe=<de>&iDateActeF=<a>&iParoiss=<code>&iRayon=&iLigne=50
 ```
 
-`iParoiss` is a CGH-B commune code, **not the INSEE code and not the code
-in an AD act reference** — `18211` is Saint-Georges-sur-Moulon on the CGH-B,
-while the Archives du Cher reference for Saint-Martin-d'Auxigny reads
-`EC18223-...`. Three numbering systems in one department; never carry a code
-from one to another. Verified 15/09/2026. Read the value off the
-*Commune* dropdown (`read_page` the select) rather than assuming INSEE;
-earlier notes in this file gave `18279` for Vasselay, which is wrong.
-`18223` **does** select Saint-Martin-d'Auxigny: on 15/09/2026, logged in, it
-came back with that commune in the *Commune* dropdown and every row in it.
-An earlier note here called it wrong; that note was written from a masked
-page, which is what a logged-out session looks like too. **An invalid code does not merely fail
+`iParoiss` is the commune's INSEE code (Vasselay `18271`,
+Saint-Martin-d'Auxigny `18223`); Bourges adds a parish suffix (`18033r`).
+When in doubt, read the value off the *Commune* dropdown (`read_page` the
+select). A blank or `ERREUR !` page proves nothing. **An invalid code does not merely fail
 to filter: the page comes back masked, exactly as if logged out, with the
 unfiltered row count.** That masking is the tell that the code is bad, not
 that the session expired. Leaving `iRayon=` empty restricts to that commune,
@@ -206,8 +201,7 @@ naming a previous spouse *with a link to that marriage*, and an
 fiches through `Veuf de` gave a Sylvain LARPENT's first marriage (1707) and,
 with it, his own parents — which is how a man carrying no dates at all
 becomes placeable. It stays tier 2: it locates the acts to read, it does not
-establish a filiation, and a filiation is the one thing that cannot be undone
-once written.
+establish a filiation, and a wrong filiation is costly to undo once written.
 
 **`get_page_text` can return a stale, logged-out DOM on genea18.fr** — it
 showed the masked table while the session was live and the rows were
@@ -219,8 +213,7 @@ dead or the commune code is bad.
 `WebFetch` sees the masked table (counts are still correct, but no dates, no
 parents). If the shared Chrome tab already has a CGH-B session (check for
 the account name in the top bar), navigate that tab to the search URL and
-`get_page_text` instead of `WebFetch` — same URL, unmasked. `iParoiss` codes
-are INSEE commune codes (confirmed: `18279` = Vasselay).
+`get_page_text` instead of `WebFetch` — same URL, unmasked.
 
 **The ANOM (Archives nationales d'outre-mer) carry the whole of Algerian civil
 registration, and they are a tier-1 source — the register itself, not an
@@ -372,8 +365,10 @@ dozens of events got created with the citation naming a commune and the
 event itself carrying no location at all, only caught when the user noticed
 an empty location on a rendered page.
 
-- Before creating an event, `find_type(type='place', ...)` for the commune
-  the citation names, and reuse that handle. Most communes already exist in
+- The act is authoritative: use the place the entry itself names for the
+  event; if it names none, use the place of the act (where it was drawn up).
+  Never the source title, the archive's seat, or a person's origin or home.
+- Before creating an event, `find_type(type='place', ...)` for that place, and reuse that handle. Most communes already exist in
   the tree from earlier acts — check before creating a duplicate. The GOQL
   property is `name.value`, not `name` or `title` — both return "no places
   found" even when the place exists.
@@ -398,8 +393,7 @@ an empty location on a rendered page.
   but log the connection as a `create_note` of type "Research" attached to
   the person, not as a direct family link. State the reasoning and what
   would confirm or refute it. Never assert an unproven hypothesis as fact in
-  the primary family structure — a wrong guess baked into `child_ref_list`
-  can't be removed later (see Known limitation below).
+  the primary family structure.
 - If a pasted document has **no connection** to the family(ies) being
   researched, say so plainly and ask whether it's the wrong attachment,
   rather than forcing a link.
@@ -417,14 +411,13 @@ existing Research Notes first — a prior session may have already flagged
 that exact ambiguity. Cross-check birth/death year windows before deciding
 whether a new record is the same individual or a new one.
 
-## Known limitation: children can't be removed via these tools
+## Removing a child from a family
 
 `create_family`'s `child_handles` is translated into `child_ref_list`, which
-merges and only grows — a child added to the wrong family by mistake cannot
-be removed through the MCP tools. Double-check `father_handle`/
-`mother_handle`/`child_handles` before submitting `create_family`; if a
-wrong child does get added, tell the user directly that a manual fix in the
-Gramps Web UI is required rather than attempting workarounds.
+merges and only grows. Check `father_handle`/`mother_handle`/`child_handles`
+before submitting. A wrong child is removed with `detach_reference` on the
+family's `child_ref_list`: ask first unless it is your own mistake from this
+session, then re-read both records and tell the user.
 
 ## Filing scans on disk: `~/Downloads/gramps/prooves`
 
@@ -448,8 +441,8 @@ autres/              a-trier/
   dossiers (Cher/Savoie/Algérie mixed, postcards, succession tables).
 - `a-trier/` — only for scans whose content could not be identified after
   actually opening the image. Not a dumping ground for "not looked at yet".
-- Root holds `A-SAISIR.md` (the backlog) and nothing else. Any image sitting
-  at root is unfinished work.
+- Root holds `A-SAISIR.md` (backlog), `ARCHIVE-2026.md` (summary) and
+  `archive/`. Any image sitting at root is unfinished work.
 
 ### File naming
 
@@ -464,7 +457,7 @@ plural `actes-deces`, `actes-naissance` when the view carries several),
 `registre-paroissial`, `registre-naissances`, `registre-mariages`,
 `registre-sepultures`, `recensement`, `table-successions`, `fiche-matricule`,
 `fiche-parlementaire`, `livret-famille`, `carte-postale`, `arbre-manuscrit`,
-`portrait`, `tombe`, `armoiries` (aussi `blason`), `notice`,
+`portrait`, `photo-groupe`, `tombe`, `armoiries` (aussi `blason`), `notice`,
 `notices-genealogiques`, `document-non-identifie`, `presse`, `gravure`,
 `buste`, `jeton`, `palais`.
 
@@ -492,6 +485,8 @@ find . -type f ! -name '.DS_Store' -exec md5 -r {} \; | sort | uniq -D -w32
 - **Identical md5** — delete the copy, keep the one already inside a branch
   folder with a descriptive name. A root file duplicating a filed one is
   always the one to delete.
+- **Never delete the last copy of a file whose md5 is a media `checksum` in
+  the tree**; if another capture is more legible, replace the media file.
 - **Same act, different md5** (a re-crop, a `(1)`/`(2)` browser download, two
   photos of the same paper chart): open both, keep the most legible/complete
   single view, delete the rest. Don't keep five angles of one document.
@@ -572,38 +567,21 @@ error raised after the upload leaves a media record behind. Before
 retrying, look for it:
 `find_type(type="media", gql='checksum == "<md5 of the local file>"')`.
 One clean upload yields exactly one match; a blind retry yields two or
-more with identical checksums - `DELETE /api/media/<extra-handle>` the
-duplicates via REST, keep one. Then attach `desc` and `citation_list`
-with `create_media(handle=...)` and **no** `media_path`.
+more with identical checksums - remove the extras with `delete_type`, keep
+one. Then set `desc` with `create_media(handle=...)` and **no** `media_path`.
+The scan belongs in the citation's `media_list`;
+`create_media(citation_list=...)` links the wrong way round.
 
 Never conclude a scan failed to upload just because the tool call errored -
 check by checksum before retrying, or duplicate media records pile up.
-
-(The systematic crash on every upload - `date._class` / `date.calendar` /
-`date.format` / `date.newyear` / `date.sortval` "Extra inputs are not
-permitted" - was a defect in `create_media_tool`, fixed in the source on
-2026-09-02. It echoed the server's own record back into the PUT, where
-the raw `date` object failed revalidation. The image was rebuilt and the
-container recreated the same day, so the tool no longer crashes. The
-duplicates that year of crashes left behind - 60 media records holding a
-file another record already referenced - were merged on 2026-09-02 by
-`scripts/dedupe_media.py`, leaving 1171 objects and no broken reference.)
 
 ## Style
 
 Keep per-record confirmations short — one or two lines naming who was
 added/updated and what was sourced. Save the longer explanation for when a
-hypothesis, contradiction, or the child-removal limitation is actually in
-play.
+hypothesis, contradiction, or removal is actually in play.
 
 ## Research method: reading the evidence
-
-Moved here from the root `CLAUDE.md` on 2026-09-09: these are research
-method, not tool contracts, so they only need to be in context while this
-skill is running. The tool-behaviour prohibitions (`gramps_id` in a
-`*_list`, raw `PUT`, `create_sourced_event` orphans, one-sided
-`create_family` links) stay in `CLAUDE.md` because they fire on any stray
-MCP call.
 
 - **Do not bulk-promote a place or a date out of citation text.** Measured on
   2026-09-01: of 12 events whose citation named a known place next to a word
@@ -680,7 +658,12 @@ MCP call.
   (archives18.fr or equivalent) before concluding a primary act is
   unrecoverable.
 
-## Tool gotchas moved from CLAUDE.md
+## Tool gotchas
+
+- **Updating a `*_list` (`create_*` with `handle=`)** is fine when every handle
+  comes from a `find_type`/`get_type` call made just before. Re-read the record
+  and check that each expected entry shows: a dead handle is written without
+  error and does not display. Never a handle from memory; use a script for a lot.
 
 - **Occupations are events, never attributes.** On 2026-09-01 the tree was
   converged: all 28 `attribute_list` entries of type `Occupation` became

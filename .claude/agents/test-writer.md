@@ -20,9 +20,9 @@ documented in `CLAUDE.md`. Red first, then hand back for the implementation
 - **Assert on the output of the code under test, never on a mock's call
   arguments.** A test that only checks what it told its own stub to return
   proves nothing.
-- **Most tests need a live Gramps Web server** (`GRAMPS_API_URL` etc. from
-  `.env`) and fail with connection errors offline — that's expected, not a
-  bug in the test. Mark server-dependent test classes/modules with
+- **Integration tests need the local test stack** (CLAUDE.md, "Starting the
+  test environment"); `tests/conftest.py` points them there, not at `.env`'s
+  server. They fail with connection errors when the stack is down. Mark server-dependent test classes/modules with
   `pytestmark = pytest.mark.integration`.
 - **Mirror `tests/` to `src/` structure.** A new module under
   `src/gramps_mcp/foo/bar.py` gets its test at `tests/foo/test_bar.py` (or
