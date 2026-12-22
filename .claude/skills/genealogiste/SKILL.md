@@ -110,7 +110,7 @@ Wildcards work in the surname and are often mandatory: the index
 spells VILLAUDY as *VILLANDY*, and `Cam*at` found CAMUZAT where the
 handwriting was ambiguous. **Never conclude a record is absent without
 trying a wildcard.** Allow ~5 seconds for the page to compute before
-reading it. Downloading the view is a user-authorised action — ask first.
+reading it.
 
 **Filae's index has its own blind spots, distinct from wildcard coverage:**
 - **`ffn`/`fln` (father's given name/surname) return zero results on Cher
@@ -355,6 +355,12 @@ standing programme: once a face is found, the work is done. Dating the
 artwork, auditing painter attributions across the tree, or hunting the
 portraits a noble branch still lacks is art history, not genealogy - the
 repo owner closed that direction on 2026-09-15. Do not reopen it.
+
+**Always download the proof.** When an act or other document proves a fact
+entered in the tree, download the view without asking (standing go-ahead from
+the repo owner, 2026-12-22), file it under `~/Downloads/gramps/prooves` and
+attach it to the citation. A citation with only a URL is unfinished: viewers
+change, move and go offline.
 
 ### 3. Place is not optional
 
